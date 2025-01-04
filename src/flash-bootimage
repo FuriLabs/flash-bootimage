@@ -47,7 +47,7 @@ source /usr/share/flash-bootimage/common.sh
 
 help() {
 	cat <<EOF
-${0} - flashes an Android bootimage
+${0} - flashes a kernel bootimage
 
 Usage: ${0} <version>
 
