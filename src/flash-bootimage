@@ -37,6 +37,9 @@ FLASH_BOOTIMAGE_DEFAULT_CONFIGURATION="${FLASH_BOOTIMAGE_DEFAULT_CONFIGURATION_D
 # A/B on a specific installation, flashing to an hypotetical C slot, etc.
 FLASH_BOOTIMAGE_USER_CONFIGURATION_DIRECTORY="/etc/flash-bootimage"
 
+# Port specific configuration for flash-bootimage should be installed here
+FLASH_BOOTIMAGE_PORT_CONFIGURATION="/usr/lib/furios/device/flash-bootimage.conf"
+
 FLASH_BOOTIMAGE_CACHE_DIRECTORY="/var/cache/flash-bootimage"
 FLASH_BOOTIMAGE_SWITCH_SLOT_FILE="${FLASH_BOOTIMAGE_CACHE_DIRECTORY}/flash-bootimage-switch-slot"
 
@@ -111,6 +114,12 @@ if [ -e "${FLASH_BOOTIMAGE_USER_CONFIGURATION_DIRECTORY}" ]; then
 		info "Loading user-supplied configuration ${configuration}"
 		source ${configuration}
 	done
+fi
+
+# Load port specific configuration
+if [ -f "${FLASH_BOOTIMAGE_PORT_CONFIGURATION}" ]; then
+	info "Loading port specific configuration file"
+	source ${FLASH_BOOTIMAGE_PORT_CONFIGURATION}
 fi
 
 BOOTIMAGE="/boot/boot.img-${VERSION}"
