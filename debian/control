@@ -1,11 +1,11 @@
 Source: flash-bootimage
-Maintainer: Eugenio Paolantonio (g7) <me@medesimo.eu>
+Maintainer: Bardia Moshiri <bardia@furilabs.com>
 Section: misc
 Priority: optional
-Build-Depends: debhelper (>= 10)
+Build-Depends: debhelper-compat (= 13)
 Standards-Version: 4.5.0.3
-Vcs-Browser: https://github.com/droidian/flash-bootimage
-Vcs-Git: https://github.com/droidian/flash-bootimage.git
+Vcs-Browser: https://github.com/furilabs/flash-bootimage
+Vcs-Git: https://github.com/furilabs/flash-bootimage.git
 
 Package: flash-bootimage
 Architecture: all
@@ -13,8 +13,8 @@ Depends: ${misc:Depends},
          halium-wrappers (>= 7),
          util-linux,
          coreutils
-Description: Utility to flash Android boot images
- This package provides an utilty to flash Android boot images on-device,
+Description: Utility to flash kernel boot images
+ This package provides an utilty to flash kernel boot images on-device,
  supporting A/B layouts and allowing end-user configuration.
  .
  An hook for bootimages packages is also specified so that kernels

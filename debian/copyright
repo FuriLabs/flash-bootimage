@@ -1,13 +1,15 @@
 Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
 Upstream-Name: flash-bootimage
-Source: https://github.com/droidian/flash-bootimage
+Source: https://github.com/furilabs/flash-bootimage
 
 Files: *
 Copyright: 2020 Eugenio "g7" Paolantonio <me@medesimo.eu>
+           2024 Bardia Moshiri <bardia@furilabs.com>
 License: BSD-3-clause
 
 Files: debian/*
 Copyright: 2020 Eugenio "g7" Paolantonio <me@medesimo.eu>
+           2024 Bardia Moshiri <bardia@furilabs.com>
 License: BSD-3-clause
 
 License: BSD-3-clause
