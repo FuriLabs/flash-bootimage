@@ -70,7 +70,11 @@ flash() {
 	PARTITION="${2}"
 
 	info "Flashing ${IMAGE} to ${PARTITION}"
-	dd if="${IMAGE}" of="${PARTITION}" bs=1M \
+
+	# conv=fsync, because dd otherwise returns while the image is still in the
+	# page cache. The upgrade reports success, and a restart on the strength of
+	# that report leaves half of each image in the partition.
+	dd if="${IMAGE}" of="${PARTITION}" bs=1M conv=fsync \
 		|| error "Unable to flash the image!"
 }
 
@@ -262,6 +266,11 @@ if [ "${DEVICE_SHOULD_FLASH_RECOVERY}" == "yes" ]; then
 else
 	flash "${BOOTIMAGE}" "${BOOTIMAGE_TARGET}"
 fi
+
+# The images are on the device by here, but the partition table's own writes
+# are not covered by fsync on the partitions. Flush them before anything tells
+# the bootloader to use what was just written.
+sync
 
 # Should switch slots?
 if [ "${_SWITCH_SLOT}" == "yes" ]; then
