@@ -1,0 +1,9 @@
+[Unit]
+Description=Restart a boot that never finished
+# Deliberately not ordered after the Android container or anything else that
+# needs the boot to be going well. This has to run when the rest of the boot
+# is stuck, which is exactly when those are not coming.
+
+[Service]
+Type=oneshot
+ExecStart=/usr/share/flash-bootimage/furios-boot-timeout

@@ -7,6 +7,9 @@ Before=furios-rescue-slot.service
 [Service]
 Type=oneshot
 ExecStart=/usr/share/flash-bootimage/furios-mark-boot-good
+# The deadline has been met, so take it off the clock. The timeout checks
+# for itself as well, so this is tidiness rather than the thing that works.
+ExecStartPost=-/usr/bin/systemctl stop furios-boot-timeout.timer
 RemainAfterExit=yes
 
 [Install]

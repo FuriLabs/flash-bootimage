@@ -1,0 +1,14 @@
+[Unit]
+Description=Give this boot a deadline to come up by
+ConditionPathExists=/usr/lib/furios/device/flash-bootimage.conf
+
+[Timer]
+# Long enough that a first start after an install, which can take minutes, is
+# never mistaken for one that is not coming. Nothing is lost by waiting: the
+# phone is already not working by the time this matters.
+OnBootSec=5min
+AccuracySec=10s
+Unit=furios-boot-timeout.service
+
+[Install]
+WantedBy=timers.target
