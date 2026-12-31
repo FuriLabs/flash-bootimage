@@ -1,0 +1,13 @@
+[Unit]
+Description=Tell the bootloader this slot came up
+Requires=lxc@android.service android_boot_completed.service
+After=lxc@android.service android_boot_completed.service
+Before=furios-rescue-slot.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/share/flash-bootimage/furios-mark-boot-good
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

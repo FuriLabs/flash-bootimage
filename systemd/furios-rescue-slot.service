@@ -2,7 +2,7 @@
 Description=Keep a known good boot image in the unused slot
 ConditionPathExists=/usr/lib/furios/device/flash-bootimage.conf
 Requires=lxc@android.service android_boot_completed.service
-After=lxc@android.service android_boot_completed.service
+After=lxc@android.service android_boot_completed.service furios-mark-boot-good.service
 
 [Service]
 Type=oneshot
