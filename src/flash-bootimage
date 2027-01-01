@@ -272,16 +272,56 @@ fi
 # the bootloader to use what was just written.
 sync
 
+# Making a slot active leaves the mark saying it has already come up, so the
+# bootloader never gives up on it and the fall back cannot happen. Switching the
+# slot off first clears the mark. Measured on an FLX1: armed this way a dead slot
+# costs two minutes of restarts; without it, six and nothing but the boot ROM.
+arm_slot() {
+	${BOOTCTL} set-slot-as-unbootable "${1}" 2> /dev/null || return 1
+	${BOOTCTL} set-active-boot-slot "${1}" 2> /dev/null || return 1
+}
+
+# Whether the slot that is not running holds a boot image. A phone told to give
+# up on its only slot has nowhere to go, so this is asked before any mark is
+# taken away. A slot nobody has seeded is all zeroes, and the shell complains
+# about reading those, so they are dropped before it sees them.
+fallback_slot_holds_an_image() {
+	local _other="/dev/disk/by-partlabel/boot_b"
+
+	[ "${1}" == "1" ] && _other="/dev/disk/by-partlabel/boot_a"
+	[ -b "${_other}" ] || return 1
+
+	[ "$(dd if="${_other}" bs=8 count=1 2> /dev/null | tr -d '\000')" == "ANDROID!" ]
+}
+
+# Which slot is running, even where nothing above had reason to work it out.
+# The kernel command line says so whether or not the Android container is up.
+_running_slot="${_current_slot}"
+if [ -z "${_running_slot}" ]; then
+	case $(grep -o 'androidboot\.slot_suffix=_[a-b]' /proc/cmdline 2> /dev/null) in
+		"androidboot.slot_suffix=_a") _running_slot="0" ;;
+		"androidboot.slot_suffix=_b") _running_slot="1" ;;
+	esac
+fi
+
 # Should switch slots?
 if [ "${_SWITCH_SLOT}" == "yes" ]; then
 	info "Switching slots"
 
-	${BOOTCTL} set-active-boot-slot ${_SWITCH_SLOT_TO} 2> /dev/null \
-		|| error "Unable to switch slots."
+	arm_slot "${_SWITCH_SLOT_TO}" || error "Unable to switch slots."
 elif [ "${_SWITCH_SLOT_SIGNALLING}" == "yes" ]; then
 	info "Container disabled, creating ${FLASH_BOOTIMAGE_SWITCH_SLOT_FILE}"
 
 	touch ${FLASH_BOOTIMAGE_SWITCH_SLOT_FILE}
+elif [ -n "${BOOTCTL}" ] && [ -n "${_running_slot}" ] \
+	&& fallback_slot_holds_an_image "${_running_slot}"; then
+	# A phone that is not configured as A/B writes its updates into the slot
+	# that is running, which is the one case where the mark is certainly there.
+	# The flash has already happened, so a failure here is only said out loud.
+	info "Telling the bootloader this slot holds an image it has not started"
+
+	arm_slot "${_running_slot}" \
+		|| warning "Could not clear the mark on slot ${_running_slot}, so an image that does not come up will not fall back"
 fi
 
 if [ "${DEVICE_IS_AB}" == "no" ] && [ "${DEVICE_SHOULD_REBOOT_TO_RECOVERY}" == "yes" ]; then

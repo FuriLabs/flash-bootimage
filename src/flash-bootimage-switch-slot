@@ -81,6 +81,12 @@ esac
 
 info "Switching slots"
 
+# A slot that was live one update ago is still marked as having come up, and
+# the bootloader never gives up on a marked slot. Switching the slot off clears
+# the mark so the image in it has to come up once before the phone trusts it.
+${BOOTCTL} set-slot-as-unbootable ${_SWITCH_SLOT_TO} 2> /dev/null \
+	|| error "Unable to clear slot ${_SWITCH_SLOT_TO}."
+
 ${BOOTCTL} set-active-boot-slot ${_SWITCH_SLOT_TO} 2> /dev/null \
 	|| error "Unable to switch slots."
 
