@@ -1,0 +1,16 @@
+[Unit]
+Description=Tell the bootloader this slot came up
+Requires=lxc@android.service android_boot_completed.service
+After=lxc@android.service android_boot_completed.service
+Before=furios-rescue-slot.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/share/flash-bootimage/furios-mark-boot-good
+# The deadline has been met, so take it off the clock. The timeout checks
+# for itself as well, so this is tidiness rather than the thing that works.
+ExecStartPost=-/usr/bin/systemctl stop furios-boot-timeout.timer
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

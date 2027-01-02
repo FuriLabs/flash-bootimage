@@ -1,0 +1,16 @@
+[Unit]
+Description=Keep a known good boot image in the unused slot
+ConditionPathExists=/usr/lib/furios/device/flash-bootimage.conf
+Requires=lxc@android.service android_boot_completed.service
+After=lxc@android.service android_boot_completed.service furios-mark-boot-good.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/share/flash-bootimage/furios-rescue-slot
+# A phone that could not seed its rescue slot is still a working phone, so
+# this must never take the boot down with it.
+SuccessExitStatus=0
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

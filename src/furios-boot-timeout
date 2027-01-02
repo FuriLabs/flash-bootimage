@@ -1,0 +1,69 @@
+#!/bin/bash
+#
+# furios-boot-timeout - restarts a boot that never finished
+# Copyright (C) 2026 Alaraajavamma <aki@urheiluaki.fi>
+#
+# The bootloader can only tell that a slot failed if the phone restarts, and a
+# system that comes up far enough to run systemd and then stalls never
+# restarts on its own. The kernel has not panicked, the initramfs did its job,
+# and the phone sits there with nothing on the screen until somebody holds the
+# power button, which is the one thing this is here to avoid.
+#
+# A slot that has not been marked good has not proven itself: either it is
+# still coming up, or it never will. If the time has run out and the system is
+# still not up, restarting spends one of the slot's attempts, and after the
+# last one the bootloader moves to the rescue slot by itself.
+#
+# This can only ever fire on a slot that was written and has not come up
+# since. A phone in ordinary use has its slot marked good and is never
+# touched by this.
+
+set -e
+
+source /usr/share/flash-bootimage/common.sh
+
+help() {
+	cat <<EOF
+${0} - restarts the phone if the running slot never came up
+
+Usage: ${0}
+EOF
+}
+
+if [ -n "${1}" ]; then
+	help
+	exit 1
+fi
+
+[ "$(id -u)" = "0" ] || error "This has to run as root"
+
+BOOTCTL="$(choose_application android_bootctl || true)"
+if [ -z "${BOOTCTL}" ]; then
+	BOOTCTL="lxc-attach -n android -- /system/bin/bootctl"
+fi
+
+current_slot="$(${BOOTCTL} get-current-slot 2> /dev/null || true)"
+[ -n "${current_slot}" ] || error "Cannot tell which slot is running"
+
+if ${BOOTCTL} is-slot-marked-successful "${current_slot}" > /dev/null 2>&1; then
+	info "Slot ${current_slot} is marked good, so this boot finished"
+	exit 0
+fi
+
+# The mark missing is not proof on its own. Whatever sets it can be broken for
+# its own reasons, and restarting a phone that did come up, over and over,
+# would be a far worse fault than the one being guarded against. systemd's own
+# answer is the second opinion: it says "starting" only while a boot is still
+# going on.
+state="$(systemctl is-system-running 2> /dev/null || true)"
+case "${state}" in
+	running|degraded)
+		warning "Slot ${current_slot} is not marked good, but this boot finished (${state})"
+		warning "Not restarting. furios-mark-boot-good is what should have marked it"
+		exit 0
+		;;
+esac
+
+warning "Slot ${current_slot} has not come up and the time has run out (${state})"
+warning "Restarting, which spends one of this slot's attempts"
+systemctl reboot

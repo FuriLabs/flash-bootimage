@@ -1,0 +1,57 @@
+#!/bin/bash
+#
+# furios-mark-boot-good - tells the bootloader this slot came up
+# Copyright (C) 2026 Alaraajavamma <aki@urheiluaki.fi>
+#
+# The other half of booting from two slots. The bootloader hands a slot a
+# small number of attempts and takes one on every start; when they run out it
+# gives up on the slot and tries the other one. A system that has actually
+# come up has to say so, or a phone that works perfectly well runs out of
+# attempts after a few reboots and is moved off a slot that was never broken.
+#
+# The Android container's init already does this, about half a minute into
+# every start, which was read off a running phone: a slot handed seven attempts
+# was back to marked good after one restart with none of this installed. So
+# this is not the thing that makes marking happen, and nothing depends on it
+# being here.
+#
+# It stays because it is cheap and it says out loud what the boot depends on.
+# It asks the bootloader first and exits without writing when the slot is
+# already marked, so on a phone whose container marks the slot it does
+# nothing at all.
+
+set -e
+
+source /usr/share/flash-bootimage/common.sh
+
+help() {
+	cat <<EOF
+${0} - marks the running slot as good
+
+Usage: ${0}
+EOF
+}
+
+if [ -n "${1}" ]; then
+	help
+	exit 1
+fi
+
+[ "$(id -u)" = "0" ] || error "This has to run as root"
+
+BOOTCTL="$(choose_application android_bootctl || true)"
+if [ -z "${BOOTCTL}" ]; then
+	BOOTCTL="lxc-attach -n android -- /system/bin/bootctl"
+fi
+
+current_slot="$(${BOOTCTL} get-current-slot 2> /dev/null || true)"
+[ -n "${current_slot}" ] || error "Cannot tell which slot is running"
+
+if ${BOOTCTL} is-slot-marked-successful "${current_slot}" > /dev/null 2>&1; then
+	info "Slot ${current_slot} is already marked good"
+	exit 0
+fi
+
+info "Marking slot ${current_slot} as good"
+${BOOTCTL} mark-boot-successful > /dev/null 2>&1 \
+	|| error "Could not mark slot ${current_slot} as good"

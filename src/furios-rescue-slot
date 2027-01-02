@@ -1,0 +1,187 @@
+#!/bin/bash
+#
+# furios-rescue-slot - keeps a known good system in the unused slot
+# Copyright (C) 2026 Alaraajavamma <aki@urheiluaki.fi>
+#
+# A phone whose only boot image has been replaced with a bad one has nothing
+# left to start, and the boot manager that would have fixed it was inside that
+# image. The second slot is already on the partition table and already costs
+# the space, so it is kept holding what is running right now: the one system on
+# the phone that is known to work, because it is what answered when the phone
+# was switched on.
+#
+# A boot image alone does not start a phone. The bootloader loads the firmware
+# of several co-processors before it reaches a kernel, and on a phone that has
+# only ever booted one slot those partitions in the other one are blank. A slot
+# holding nothing but boot and dtbo stops before it prints anything, which looks
+# exactly like the rescue slot not working at all.
+#
+# Nothing here writes the slot the phone is running from, and nothing here runs
+# until the running slot has been marked good, so a system that has not proven
+# itself can never become the thing everybody falls back to.
+
+set -e
+
+source /usr/share/flash-bootimage/common.sh
+
+DEVICE_CONFIG="/usr/lib/furios/device/flash-bootimage.conf"
+BOOT_MAGIC="ANDROID!"
+# The slot kept as the spare. Running from it is the sign of trouble.
+RESCUE_SLOT_SUFFIX="_b"
+
+# Everything the bootloader reads before the kernel, plus the verified boot
+# data. None of it is shipped as files on the phone, so the running slot's own
+# partitions are the only source there is. A name with no pair on this phone is
+# skipped, which is how this stays a list rather than a per device table.
+MIRRORED_PARTITIONS="vbmeta vbmeta_system vbmeta_vendor lk tee gz scp dpm sspm
+spmfw mcupm pi_img md1img vendor_boot cam_vpu1 cam_vpu2 cam_vpu3"
+
+written=0
+
+help() {
+	cat <<EOF
+${0} - seeds the unused slot with the running system
+
+Usage: ${0}
+EOF
+}
+
+# A slot's partition is not always firmware. On an FLX1 vendor_boot_a holds an
+# ext4 filesystem mounted at /var/lib/furios-persist, written while the phone
+# runs, and a boot image with a header version of 2 never reads it. Copying that
+# would put an inconsistent snapshot in the spare slot on every single run, so
+# anything in use is left where it is.
+is_mounted() {
+	local device
+	device="$(readlink -f "${1}")"
+	cut -d" " -f1 /proc/mounts | grep -qxF "${device}"
+}
+
+# Copies one partition from the running slot to the rescue slot, and only when
+# the two differ. Firmware changes far less often than a kernel does, and this
+# runs on every kernel update, so comparing first is what keeps a few hundred
+# megabytes of writes from landing on the flash for nothing.
+mirror_partition() {
+	local name="${1}"
+	local source="/dev/disk/by-partlabel/${name}${running}"
+	local target="/dev/disk/by-partlabel/${name}${rescue}"
+	local source_size target_size length
+
+	if [ ! -e "${source}" ] || [ ! -e "${target}" ]; then
+		return 0
+	fi
+
+	if is_mounted "${source}" || is_mounted "${target}"; then
+		info "Leaving ${name} alone, it is in use as a filesystem"
+		return 0
+	fi
+
+	source_size="$(blockdev --getsize64 "${source}")"
+	target_size="$(blockdev --getsize64 "${target}")"
+
+	# The two sides are not always the same size. On an FLX1 tee_b is more than
+	# twice tee_a and the far end of it is blank. Copy what the smaller side
+	# holds and leave the rest of the larger one as it was.
+	length="${source_size}"
+	if [ "${target_size}" -lt "${length}" ]; then
+		length="${target_size}"
+	fi
+
+	if cmp -s -n "${length}" "${source}" "${target}"; then
+		return 0
+	fi
+
+	info "Copying ${name}${running} to slot ${rescue}"
+	dd if="${source}" of="${target}" bs=1M count="${length}" iflag=count_bytes \
+		conv=fsync,notrunc status=none
+	written=$((written + 1))
+}
+
+# Copies one of the images being installed into the rescue slot, again only
+# when it is not already there.
+mirror_image() {
+	local image="${1}"
+	local target="${2}"
+	local size room
+
+	size="$(stat -c %s "${image}")"
+	room="$(blockdev --getsize64 "${target}")"
+	[ "${size}" -le "${room}" ] \
+		|| error "${image} is ${size} bytes and ${target} holds ${room}"
+
+	if cmp -s -n "${size}" "${image}" "${target}"; then
+		return 0
+	fi
+
+	info "Copying ${image} to slot ${rescue}"
+	dd if="${image}" of="${target}" bs=4M conv=fsync,notrunc status=none
+	written=$((written + 1))
+}
+
+if [ -n "${1}" ]; then
+	help
+	exit 1
+fi
+
+[ "$(id -u)" = "0" ] || error "This has to run as root"
+
+# android_bootctl is the wrapper other devices have. Where there is none, the
+# container's own bootctl answers the same questions.
+BOOTCTL="$(choose_application android_bootctl || true)"
+if [ -z "${BOOTCTL}" ]; then
+	BOOTCTL="lxc-attach -n android -- /system/bin/bootctl"
+fi
+
+current_slot="$(${BOOTCTL} get-current-slot 2> /dev/null || true)"
+case "${current_slot}" in
+	0) running="_a"; rescue="_b" ;;
+	1) running="_b"; rescue="_a" ;;
+	*) error "Cannot tell which slot is running, so cannot tell which one is free" ;;
+esac
+
+if ! ${BOOTCTL} is-slot-marked-successful "${current_slot}" > /dev/null 2>&1; then
+	info "Slot ${running} has not been marked good yet, so there is nothing proven to copy"
+	exit 0
+fi
+
+# Running from the rescue slot means the other one did not come up, and the
+# phone is here because of it. Seeding would write the other slot, which is
+# the right bytes for the wrong reason: it would quietly undo whatever was
+# installed there and still leave the slot switched off. That is a repair, it
+# is somebody's decision to make, and bootman's notice is where it is offered.
+if [ "${running}" = "${RESCUE_SLOT_SUFFIX}" ]; then
+	warning "This phone is running from the rescue slot, so slot ${rescue} did not start"
+	warning "Nothing was copied. The Repair button puts a working image back in it"
+	exit 0
+fi
+
+version="$(sed -n 's/^VERSION=//p' "${DEVICE_CONFIG}" 2> /dev/null || true)"
+[ -n "${version}" ] || version="$(uname -r)"
+
+boot_image="/boot/boot.img-${version}"
+dtbo_image="/boot/dtbo.img-${version}"
+check_paths "${boot_image}" "${dtbo_image}"
+
+boot_target="/dev/disk/by-partlabel/boot${rescue}"
+dtbo_target="/dev/disk/by-partlabel/dtbo${rescue}"
+check_paths "${boot_target}" "${dtbo_target}"
+
+# The same questions bootman asks before it writes a slot, asked again here,
+# because a rescue slot nobody checked is not a rescue.
+[ "$(head -c 8 "${boot_image}")" = "${BOOT_MAGIC}" ] \
+	|| error "${boot_image} is not an Android boot image"
+
+for name in ${MIRRORED_PARTITIONS}; do
+	mirror_partition "${name}"
+done
+
+mirror_image "${boot_image}" "${boot_target}"
+mirror_image "${dtbo_image}" "${dtbo_target}"
+
+if [ "${written}" = "0" ]; then
+	info "Slot ${rescue} already holds this system, nothing to do"
+	exit 0
+fi
+
+sync
+info "Slot ${rescue} now holds the system this phone is running"
